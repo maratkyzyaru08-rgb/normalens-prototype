@@ -20,15 +20,41 @@ df_norms = pd.DataFrame(NORMS_DATA)
 
 
 def to_ascii(text: str) -> str:
-    replacements = {
-        "ә": "a", "Ә": "A", "ғ": "g", "Ғ": "G", "қ": "q", "Қ": "Q",
-        "ң": "n", "Ң": "N", "ө": "o", "Ө": "O", "ұ": "u", "Ұ": "U",
-        "ү": "u", "Ү": "U", "һ": "h", "Һ": "H", "і": "i", "І": "I",
-        "—": "-", "–": "-", "«": "\"", "»": "\"", "✅": "[OK]", "❌": "[ERR]"
+    for sym in ["**", "*", "`"]:
+        text = text.replace(sym, "")
+
+    translit = {
+        "а": "a", "А": "A", "ә": "a", "Ә": "A",
+        "б": "b", "Б": "B", "в": "v", "В": "V",
+        "г": "g", "Г": "G", "ғ": "g", "Ғ": "G",
+        "д": "d", "Д": "D", "е": "e", "Е": "E",
+        "ё": "yo", "Ё": "Yo", "ж": "zh", "Ж": "Zh",
+        "з": "z", "З": "Z", "и": "i", "И": "I",
+        "й": "y", "Й": "Y", "к": "k", "К": "K",
+        "қ": "q", "Қ": "Q", "л": "l", "Л": "L",
+        "м": "m", "М": "M", "н": "n", "Н": "N",
+        "ң": "n", "Ң": "N", "о": "o", "О": "O",
+        "ө": "o", "Ө": "O", "п": "p", "П": "P",
+        "р": "r", "Р": "R", "с": "s", "С": "S",
+        "т": "t", "Т": "T", "у": "u", "У": "U",
+        "ұ": "u", "Ұ": "U", "ү": "u", "Ү": "U",
+        "ф": "f", "Ф": "F", "х": "kh", "Х": "Kh",
+        "һ": "h", "Һ": "H", "ц": "ts", "Ц": "Ts",
+        "ч": "ch", "Ч": "Ch", "ш": "sh", "Ш": "Sh",
+        "щ": "shch", "Щ": "Shch", "ъ": "", "Ъ": "",
+        "ы": "y", "Ы": "Y", "і": "i", "І": "I",
+        "ь": "", "Ь": "", "э": "e", "Э": "E",
+        "ю": "yu", "Ю": "Yu", "я": "ya", "Я": "Ya",
+        "—": "-", "–": "-", "«": "\"", "»": "\"",
+        "✅": "[OK]", "❌": "[ERR]"
     }
-    for k, v in replacements.items():
-        text = text.replace(k, v)
-    return text.encode("latin-1", errors="replace").decode("latin-1")
+    out = []
+    for ch in text:
+        if ch in translit:
+            out.append(translit[ch])
+        else:
+            out.append(ch.encode("latin-1", errors="replace").decode("latin-1"))
+    return "".join(out)
 
 
 def build_fallback_explanation(check_results: list) -> str:
