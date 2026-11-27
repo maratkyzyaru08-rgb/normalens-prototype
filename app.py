@@ -1,3 +1,4 @@
+import time
 import streamlit as st
 import pandas as pd
 from google import genai
@@ -27,6 +28,53 @@ def to_ascii(text: str) -> str:
     for k, v in replacements.items():
         text = text.replace(k, v)
     return text.encode("latin-1", errors="replace").decode("latin-1")
+
+def generate_ai_explanation(prompt_text: str) -> str:
+    client = genai.Client(api_key=st.secrets["GEMINI_API_KEY"])
+    models_to_try = ["gemini-3.8-flash", "gemini-2.5-flash"]
+    last_err = None
+    for model_name in models_to_try:
+        for attempt in range(2):
+            try:
+                resp = client.models.generate_content(model=model_name, contents=prompt_text)
+                if resp and resp.text:
+                    return resp.text
+            except Exception as err:
+                last_err = err
+                if "503" in str(err) or "UNAVAILABLE" in str(err):
+                    time.sleep(1.2)
+                    continue
+                break
+    raise RuntimeError(str(last_err))
+
+def build_pdf_bytes(obj_name: str, check_results: list, ai_summary: str) -> bytes:
+    pdf = FPDF()
+    pdf.set_margins(15, 15, 15)
+    pdf.add_page()
+    usable_w = pdf.w - pdf.l_margin - pdf.r_margin
+
+    pdf.set_font("Helvetica", style="B", size=14)
+    pdf.set_x(pdf.l_margin)
+    pdf.multi_cell(usable_w, 8, text=to_ascii(f"NormaLens Report - {obj_name}"))
+    pdf.ln(3)
+
+    pdf.set_font("Helvetica", size=11)
+    for r in check_results:
+        status = "OK" if "Сәйкес" in r["Нәтиже"] and "емес" not in r["Нәтиже"] else "ERROR"
+        line = f"{r['Параметр']}: {r['Енгізілген мән']} [{status}] - {r['Тармақ']}"
+        pdf.set_x(pdf.l_margin)
+        pdf.multi_cell(usable_w, 7, text=to_ascii(line))
+
+    if ai_summary:
+        pdf.ln(4)
+        pdf.set_font("Helvetica", style="B", size=12)
+        pdf.set_x(pdf.l_margin)
+        pdf.multi_cell(usable_w, 8, text=to_ascii("AI Expert Summary:"))
+        pdf.set_font("Helvetica", size=10)
+        pdf.set_x(pdf.l_margin)
+        pdf.multi_cell(usable_w, 6, text=to_ascii(ai_summary[:1500]))
+
+    return bytes(pdf.output())
 
 st.title("📐 NormaLens — ҚР Құрылыс Нормаларын Тексеру")
 st.caption("Сәулет студенттерінің курстық жобаларына арналған ЖИ-көмекші (Diva Trio, АЖиОЗ 25-15)")
@@ -82,21 +130,14 @@ if st.button("🔍 Нормамен тексеру", type="primary"):
 """
     ai_text = ""
     try:
-        client = genai.Client(api_key=st.secrets["GEMINI_API_KEY"])
-        response = client.models.generate_content(model="gemini-3.8-flash", contents=prompt)
-        ai_text = response.text
+        ai_text = generate_ai_explanation(prompt)
         st.info(ai_text)
     except Exception as e:
         ai_text = f"ЖИ түсіндірмесі уақытша қолжетімсіз: {e}"
         st.warning(ai_text)
 
-    pdf = FPDF()
-    pdf.add_page()
-    pdf.set_font("Helvetica", size=12)
-    pdf.cell(0, 10, text=to_ascii(f"NormaLens Report - {obj_type}"), new_x="LMARGIN", new_y="NEXT")
-    for r in results:
-        status = "OK" if "Сәйкес" in r["Нәтиже"] and "емес" not in r["Нәтиже"] else "ERROR"
-        line = f"{r['Параметр']}: {r['Енгізілген мән']} [{status}] - {r['Тармақ']}"
-        pdf.multi_cell(0, 8, text=to_ascii(line))
-    pdf_bytes = bytes(pdf.output())
-    st.download_button("📄 PDF-есепті жүктеу", data=pdf_bytes, file_name="NormaLens_Report.pdf", mime="application/pdf")
+    try:
+        pdf_bytes = build_pdf_bytes(obj_type, results, ai_text)
+        st.download_button("📄 PDF-есепті жүктеу", data=pdf_bytes, file_name="NormaLens_Report.pdf", mime="application/pdf")
+    except Exception as pdf_err:
+        st.warning(f"PDF жасау кезінде уақытша қате шықты: {pdf_err}")
