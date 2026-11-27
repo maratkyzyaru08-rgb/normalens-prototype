@@ -99,7 +99,7 @@ for idx, row in filtered_norms.iterrows():
     with cols[idx % 2]:
         default_val = round((row["min"] + min(row["max"], row["min"] + 0.5)) / 2, 2)
         user_inputs[row["param"]] = st.number_input(
-            f"{row['param']} (Норма: {row['min']} – {row['max']})",
+            row["param"],
             min_value=0.1, max_value=50.0, value=float(default_val), step=0.05
         )
 
