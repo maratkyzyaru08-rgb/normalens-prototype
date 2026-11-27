@@ -1,3 +1,4 @@
+import os
 import time
 import streamlit as st
 import pandas as pd
@@ -19,10 +20,14 @@ NORMS_DATA = [
 df_norms = pd.DataFrame(NORMS_DATA)
 
 
-def to_ascii(text: str) -> str:
+def clean_markdown(text: str) -> str:
     for sym in ["**", "*", "`"]:
         text = text.replace(sym, "")
+    return text.strip()
 
+
+def to_ascii(text: str) -> str:
+    text = clean_markdown(text)
     translit = {
         "а": "a", "А": "A", "ә": "a", "Ә": "A",
         "б": "b", "Б": "B", "в": "v", "В": "V",
@@ -59,7 +64,7 @@ def to_ascii(text: str) -> str:
 
 def build_fallback_explanation(check_results: list) -> str:
     lines = [
-        "*(Ескерту: Gemini сервері уақытша жүктелгендіктен, білім базасындағы ҚР құрылыс нормалары бойынша автоматты сараптама ұсынылды.)*\n"
+        "(Ескерту: ЖИ сервері уақытша жүктелгендіктен, білім базасындағы ҚР құрылыс нормалары бойынша автоматты сараптама ұсынылды.)"
     ]
     for r in check_results:
         param = r["Параметр"]
@@ -67,32 +72,52 @@ def build_fallback_explanation(check_results: list) -> str:
         clause = r["Тармақ"]
         desc = r["Талап"]
         if "Сәйкес" in r["Нәтиже"] and "емес" not in r["Нәтиже"]:
-            lines.append(f"- **{param}** (`{val}`): **{clause}** талабына сәйкес. {desc}")
+            lines.append(f"- {param} ({val}): {clause} талабына сәйкес. {desc}")
         else:
             lines.append(
-                f"- **{param}** (`{val}`): **{clause}** талабына сәйкес емес. {desc} "
-                f"**Ұсыныс:** жобалық өлшемді көрсетілген норма шегіне дейін ұлғайтып немесе түзетіп, жоспар/қима сызбасын қайта үйлестіріңіз."
+                f"- {param} ({val}): {clause} талабына сәйкес емес. {desc} "
+                f"Ұсыныс: жобалық өлшемді көрсетілген норма шегіне дейін ұлғайтып немесе түзетіп, жоспар/қима сызбасын қайта үйлестіріңіз."
             )
     return "\n".join(lines)
 
 
 def generate_ai_explanation(prompt_text: str, check_results: list) -> tuple[str, bool]:
-    client = genai.Client(api_key=st.secrets["GEMINI_API_KEY"])
-    for attempt in range(3):
-        try:
-            resp = client.models.generate_content(
-                model="gemini-3.8-flash",
-                contents=prompt_text,
-            )
-            if resp and resp.text:
-                return resp.text, True
-        except Exception as err:
-            err_str = str(err)
-            if "503" in err_str or "UNAVAILABLE" in err_str or "429" in err_str:
-                time.sleep(1.5 * (attempt + 1))
-                continue
-            break
+    api_key = st.secrets.get("GEMINI_API_KEY")
+    if not api_key:
+        return build_fallback_explanation(check_results), False
+
+    client = genai.Client(api_key=api_key)
+    models_to_try = ["gemini-2.5-flash", "gemini-2.0-flash", "gemini-3.8-flash"]
+
+    for model_name in models_to_try:
+        for attempt in range(2):
+            try:
+                resp = client.models.generate_content(
+                    model=model_name,
+                    contents=prompt_text,
+                )
+                if resp and resp.text:
+                    return resp.text, True
+            except Exception as err:
+                err_str = str(err)
+                if "503" in err_str or "UNAVAILABLE" in err_str or "429" in err_str:
+                    time.sleep(1.0 * (attempt + 1))
+                    continue
+                break
+
     return build_fallback_explanation(check_results), False
+
+
+def _find_ttf_font() -> str | None:
+    candidates = [
+        "DejaVuSans.ttf",
+        "fonts/DejaVuSans.ttf",
+        "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+    ]
+    for path in candidates:
+        if os.path.exists(path):
+            return path
+    return None
 
 
 def build_pdf_bytes(obj_name: str, check_results: list, ai_summary: str) -> bytes:
@@ -101,26 +126,50 @@ def build_pdf_bytes(obj_name: str, check_results: list, ai_summary: str) -> byte
     pdf.add_page()
     usable_w = pdf.w - pdf.l_margin - pdf.r_margin
 
-    pdf.set_font("Helvetica", style="B", size=14)
+    font_path = _find_ttf_font()
+    use_unicode = False
+    if font_path:
+        try:
+            pdf.add_font("KazFont", "", font_path)
+            use_unicode = True
+        except Exception:
+            use_unicode = False
+
+    def prep(s: str) -> str:
+        s = clean_markdown(s)
+        return s if use_unicode else to_ascii(s)
+
+    font_name = "KazFont" if use_unicode else "Helvetica"
+
+    pdf.set_font(font_name, size=14)
     pdf.set_x(pdf.l_margin)
-    pdf.multi_cell(usable_w, 8, text=to_ascii(f"NormaLens Report - {obj_name}"))
+    pdf.multi_cell(usable_w, 8, text=prep(f"NormaLens есебі — {obj_name}"))
     pdf.ln(3)
 
-    pdf.set_font("Helvetica", size=11)
+    pdf.set_font(font_name, size=10)
     for r in check_results:
-        status = "OK" if "Сәйкес" in r["Нәтиже"] and "емес" not in r["Нәтиже"] else "ERROR"
-        line = f"{r['Параметр']}: {r['Енгізілген мән']} [{status}] - {r['Тармақ']}"
+        status = "Сәйкес" if "Сәйкес" in r["Нәтиже"] and "емес" not in r["Нәтиже"] else "Сәйкес емес"
+        line = f"• {r['Параметр']}: {r['Енгізілген мән']} [{status}] — {r['Тармақ']}"
         pdf.set_x(pdf.l_margin)
-        pdf.multi_cell(usable_w, 7, text=to_ascii(line))
+        pdf.multi_cell(usable_w, 7, text=prep(line))
+        pdf.ln(1)
 
     if ai_summary:
-        pdf.ln(4)
-        pdf.set_font("Helvetica", style="B", size=12)
+        pdf.ln(3)
+        pdf.set_font(font_name, size=12)
         pdf.set_x(pdf.l_margin)
-        pdf.multi_cell(usable_w, 8, text=to_ascii("AI Expert Summary:"))
-        pdf.set_font("Helvetica", size=10)
-        pdf.set_x(pdf.l_margin)
-        pdf.multi_cell(usable_w, 6, text=to_ascii(ai_summary[:1500]))
+        pdf.multi_cell(usable_w, 8, text=prep("Сарапшы түсіндірмесі және ұсынысы:"))
+        pdf.ln(1)
+
+        pdf.set_font(font_name, size=10)
+        for raw_line in ai_summary.splitlines():
+            line_clean = prep(raw_line)
+            if not line_clean:
+                pdf.ln(2)
+                continue
+            pdf.set_x(pdf.l_margin)
+            pdf.multi_cell(usable_w, 6.5, text=line_clean)
+            pdf.ln(1.5)
 
     return bytes(pdf.output())
 
