@@ -1,0 +1,87 @@
+import streamlit as st
+import pandas as pd
+from google import genai
+from fpdf import FPDF
+
+st.set_page_config(page_title="NormaLens — ҚР Құрылыс Нормалары", page_icon="📐", layout="wide")
+
+NORMS_DATA = [
+    {"object": "Көп пәтерлі тұрғын үй", "param": "Баспалдақ маршының ені (м)", "min": 1.05, "max": 10.0, "clause": "ҚР ҚН 3.02-01-2018, 4.4.12-тармақ", "desc": "Екі қабатты және одан биік тұрғын үйлердегі баспалдақ маршының ені кемінде 1,05 м болуы тиіс."},
+    {"object": "Көп пәтерлі тұрғын үй", "param": "Жалпы дәліз ені (м)", "min": 1.40, "max": 10.0, "clause": "ҚР ҚН 3.02-01-2018, 4.4.15-тармақ", "desc": "Ұзындығы 40 м-ге дейінгі пәтераралық дәліздің ені кемінде 1,4 м, 40 м-ден асса — 1,6 м болуы керек."},
+    {"object": "Көп пәтерлі тұрғын үй", "param": "Эвакуациялық есік ені (м)", "min": 0.80, "max": 5.0, "clause": "ҚР ҚН 2.02-01-2023, 5.2.14-тармақ", "desc": "Эвакуациялық шығу есіктерінің жарықтағы ені кемінде 0,8 м, биіктігі кемінде 1,9 м болуы тиіс."},
+    {"object": "Көп пәтерлі тұрғын үй", "param": "Терезе/еден ауданы қатынасы (1:X)", "min": 5.5, "max": 8.0, "clause": "ҚР ҚН 3.02-01-2018, 9.12-тармақ", "desc": "Тұрғын бөлмелер мен асүйлердегі терезе ойықтарының ауданы еден ауданына қатынасы 1:5,5-тен 1:8-ге дейін болуы керек."},
+    {"object": "Қоғамдық ғимарат", "param": "Баспалдақ маршының ені (м)", "min": 1.35, "max": 10.0, "clause": "ҚР ҚН 3.02-07-2013, 5.18-тармақ", "desc": "Қоғамдық ғимараттардағы негізгі эвакуациялық баспалдақ маршының ені кемінде 1,35 м болуы тиіс."},
+    {"object": "Қоғамдық ғимарат", "param": "Жалпы дәліз ені (м)", "min": 1.80, "max": 15.0, "clause": "ҚР ҚН 2.02-01-2023, 5.3.4-тармақ", "desc": "Қоғамдық ғимараттардағы негізгі дәліздердің ені 50-ден астам адам эвакуацияланғанда кемінде 1,8 м болуы керек."},
+    {"object": "Қоғамдық ғимарат", "param": "Эвакуациялық есік ені (м)", "min": 1.20, "max": 5.0, "clause": "ҚР ҚН 2.02-01-2023, 5.2.15-тармақ", "desc": "50-ден астам адам болатын бөлмелерден шығатын эвакуация есігінің ені кемінде 1,2 м болуы тиіс."},
+    {"object": "Қоғамдық ғимарат", "param": "Терезе/еден ауданы қатынасы (1:X)", "min": 4.0, "max": 6.0, "clause": "ҚР ҚН 2.04-01-2017, 6.4-тармақ", "desc": "Оқу және жұмыс бөлмелерінде табиғи жарықтандыру үшін терезе/еден қатынасы 1:4 – 1:6 аралығында болуы керек."}
+]
+df_norms = pd.DataFrame(NORMS_DATA)
+
+st.title("📐 NormaLens — ҚР Құрылыс Нормаларын Тексеру")
+st.caption("Сәулет студенттерінің курстық жобаларына арналған ЖИ-көмекші (Diva Trio, АЖиОЗ 25-15)")
+
+with st.sidebar:
+    st.header("📚 Нормалар білім базасы")
+    st.dataframe(df_norms[["object", "param", "clause"]], hide_index=True)
+
+obj_type = st.selectbox("1. Нысан түрін таңдаңыз:", df_norms["object"].unique())
+filtered_norms = df_norms[df_norms["object"] == obj_type]
+
+st.subheader("2. Жобалық өлшемдерді енгізіңіз:")
+cols = st.columns(2)
+user_inputs = {}
+for idx, row in filtered_norms.iterrows():
+    with cols[idx % 2]:
+        default_val = round((row["min"] + min(row["max"], row["min"] + 0.5)) / 2, 2)
+        user_inputs[row["param"]] = st.number_input(
+            f"{row['param']} (Норма: {row['min']} – {row['max']})",
+            min_value=0.1, max_value=50.0, value=float(default_val), step=0.05
+        )
+
+if st.button("🔍 Нормамен тексеру", type="primary"):
+    results = []
+    for _, row in filtered_norms.iterrows():
+        val = user_inputs[row["param"]]
+        is_ok = row["min"] <= val <= row["max"]
+        results.append({
+            "Параметр": row["param"],
+            "Енгізілген мән": val,
+            "Норма шегі": f"{row['min']} – {row['max']}",
+            "Нәтиже": "✅ Сәйкес" if is_ok else "❌ Сәйкес емес",
+            "Тармақ": row["clause"],
+            "Талап": row["desc"]
+        })
+    res_df = pd.DataFrame(results)
+    st.subheader("3. Тексеру нәтижесі:")
+    st.table(res_df[["Параметр", "Енгізілген мән", "Норма шегі", "Нәтиже", "Тармақ"]])
+
+    st.subheader("4. ЖИ-сарапшының түсіндірмесі және ұсынысы:")
+    kb_text = "\n".join([f"- {r['clause']}: {r['desc']} (Шек: {r['min']}–{r['max']})" for _, r in filtered_norms.iterrows()])
+    check_text = "\n".join([f"- {r['Параметр']}: енгізілді {r['Енгізілген мән']}, нәтиже: {r['Нәтиже']} ({r['Тармақ']})" for r in results])
+
+    prompt = f"""Сен — ҚР құрылыс нормалары бойынша сәулет студенттеріне көмектесетін кеңесші-сарапшысың.
+Тек берілген БІЛІМ БАЗАСЫНА сүйен. Базада жоқ ақпаратты ойдан шығарма.
+Әрбір параметр бойынша тармақ нөмірін көрсетіп, қазақ тілінде қысқаша түсіндірме бер. Егер «Сәйкес емес» болса, сәулеттік түзету жолын ұсын.
+
+БІЛІМ БАЗАСЫ:
+{kb_text}
+
+ТЕКСЕРУ НӘТИЖЕСІ:
+{check_text}
+"""
+    try:
+        client = genai.Client(api_key=st.secrets["GEMINI_API_KEY"])
+        response = client.models.generate_content(model="gemini-2.5-flash", contents=prompt)
+        st.info(response.text)
+    except Exception as e:
+        st.warning(f"API кілтін тексеріңіз (Streamlit Secrets -> GEMINI_API_KEY): {e}")
+
+    pdf = FPDF()
+    pdf.add_page()
+    pdf.set_font("Helvetica", size=12)
+    pdf.cell(0, 10, txt=f"NormaLens Report - {obj_type}", ln=True)
+    for r in results:
+        status = "OK" if "Сәйкес" in r["Нәтиже"] and "емес" not in r["Нәтиже"] else "ERROR"
+        pdf.cell(0, 8, txt=f"{r['Параметр']}: {r['Енгізілген мән']} [{status}] - {r['Тармақ']}", ln=True)
+    pdf_bytes = bytes(pdf.output())
+    st.download_button("📄 PDF-есепті жүктеу", data=pdf_bytes, file_name="NormaLens_Report.pdf", mime="application/pdf")
