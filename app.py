@@ -18,6 +18,7 @@ NORMS_DATA = [
 ]
 df_norms = pd.DataFrame(NORMS_DATA)
 
+
 def to_ascii(text: str) -> str:
     replacements = {
         "ә": "a", "Ә": "A", "ғ": "g", "Ғ": "G", "қ": "q", "Қ": "Q",
@@ -29,23 +30,27 @@ def to_ascii(text: str) -> str:
         text = text.replace(k, v)
     return text.encode("latin-1", errors="replace").decode("latin-1")
 
+
 def generate_ai_explanation(prompt_text: str) -> str:
     client = genai.Client(api_key=st.secrets["GEMINI_API_KEY"])
-    models_to_try = ["gemini-3.8-flash", "gemini-2.5-flash"]
     last_err = None
-    for model_name in models_to_try:
-        for attempt in range(2):
-            try:
-                resp = client.models.generate_content(model=model_name, contents=prompt_text)
-                if resp and resp.text:
-                    return resp.text
-            except Exception as err:
-                last_err = err
-                if "503" in str(err) or "UNAVAILABLE" in str(err):
-                    time.sleep(1.2)
-                    continue
-                break
+    for attempt in range(3):
+        try:
+            resp = client.models.generate_content(
+                model="gemini-3.8-flash",
+                contents=prompt_text,
+            )
+            if resp and resp.text:
+                return resp.text
+        except Exception as err:
+            last_err = err
+            err_str = str(err)
+            if "503" in err_str or "UNAVAILABLE" in err_str or "429" in err_str:
+                time.sleep(1.5 * (attempt + 1))
+                continue
+            break
     raise RuntimeError(str(last_err))
+
 
 def build_pdf_bytes(obj_name: str, check_results: list, ai_summary: str) -> bytes:
     pdf = FPDF()
@@ -75,6 +80,7 @@ def build_pdf_bytes(obj_name: str, check_results: list, ai_summary: str) -> byte
         pdf.multi_cell(usable_w, 6, text=to_ascii(ai_summary[:1500]))
 
     return bytes(pdf.output())
+
 
 st.title("📐 NormaLens — ҚР Құрылыс Нормаларын Тексеру")
 st.caption("Сәулет студенттерінің курстық жобаларына арналған ЖИ-көмекші (Diva Trio, АЖиОЗ 25-15)")
