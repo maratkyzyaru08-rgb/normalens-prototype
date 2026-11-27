@@ -1,0 +1,122 @@
+import os
+import time
+import streamlit as st
+import pandas as pd
+from google import genai
+from fpdf import FPDF
+
+st.set_page_config(page_title="NormaLens — ҚР Құрылыс Нормалары", page_icon="📐", layout="wide")
+
+NORMS_DATA = [
+    {"object": "Көп пәтерлі тұрғын үй", "param": "Баспалдақ маршының ені (м)", "min": 1.05, "max": 10.0, "clause": "ҚР ҚН 3.02-01-2018, 4.4.12-тармақ", "desc": "Екі қабатты және одан биік тұрғын үйлердегі баспалдақ маршының ені кемінде 1,05 м болуы тиіс."},
+    {"object": "Көп пәтерлі тұрғын үй", "param": "Жалпы дәліз ені (м)", "min": 1.40, "max": 10.0, "clause": "ҚР ҚН 3.02-01-2018, 4.4.15-тармақ", "desc": "Ұзындығы 40 м-ге дейінгі пәтераралық дәліздің ені кемінде 1,4 м, 40 м-ден асса — 1,6 м болуы керек."},
+    {"object": "Көп пәтерлі тұрғын үй", "param": "Эвакуациялық есік ені (м)", "min": 0.80, "max": 5.0, "clause": "ҚР ҚН 2.02-01-2023, 5.2.14-тармақ", "desc": "Эвакуациялық шығу есіктерінің жарықтағы ені кемінде 0,8 м, биіктігі кемінде 1,9 м болуы тиіс."},
+    {"object": "Көп пәтерлі тұрғын үй", "param": "Терезе/еден ауданы қатынасы (1:X)", "min": 5.5, "max": 8.0, "clause": "ҚР ҚН 3.02-01-2018, 9.12-тармақ", "desc": "Тұрғын бөлмелер мен асүйлердегі терезе ойықтарының ауданы еден ауданына қатынасы 1:5,5-тен 1:8-ге дейін болуы керек."},
+    {"object": "Қоғамдық ғимарат", "param": "Баспалдақ маршының ені (м)", "min": 1.35, "max": 10.0, "clause": "ҚР ҚН 3.02-07-2013, 5.18-тармақ", "desc": "Қоғамдық ғимараттардағы негізгі эвакуациялық баспалдақ маршының ені кемінде 1,35 м болуы тиіс."},
+    {"object": "Қоғамдық ғимарат", "param": "Жалпы дәліз ені (м)", "min": 1.80, "max": 15.0, "clause": "ҚР ҚН 2.02-01-2023, 5.3.4-тармақ", "desc": "Қоғамдық ғимараттардағы негізгі дәліздердің ені 50-ден астам адам эвакуацияланғанда кемінде 1,8 м болуы керек."},
+    {"object": "Қоғамдық ғимарат", "param": "Эвакуациялық есік ені (м)", "min": 1.20, "max": 5.0, "clause": "ҚР ҚН 2.02-01-2023, 5.2.15-тармақ", "desc": "50-ден астам адам болатын бөлмелерден шығатын эвакуация есігінің ені кемінде 1,2 м болуы тиіс."},
+    {"object": "Қоғамдық ғимарат", "param": "Терезе/еден ауданы қатынасы (1:X)", "min": 4.0, "max": 6.0, "clause": "ҚР ҚН 2.04-01-2017, 6.4-тармақ", "desc": "Оқу және жұмыс бөлмелерінде табиғи жарықтандыру үшін терезе/еден қатынасы 1:4 – 1:6 аралығында болуы керек."}
+]
+df_norms = pd.DataFrame(NORMS_DATA)
+
+
+def clean_markdown(text: str) -> str:
+    for sym in ["**", "*", "`"]:
+        text = text.replace(sym, "")
+    return text.strip()
+
+
+def to_ascii(text: str) -> str:
+    text = clean_markdown(text)
+    translit = {
+        "а": "a", "А": "A", "ә": "a", "Ә": "A",
+        "б": "b", "Б": "B", "в": "v", "В": "V",
+        "г": "g", "Г": "G", "ғ": "g", "Ғ": "G",
+        "д": "d", "Д": "D", "е": "e", "Е": "E",
+        "ё": "yo", "Ё": "Yo", "ж": "zh", "Ж": "Zh",
+        "з": "z", "З": "Z", "и": "i", "И": "I",
+        "й": "y", "Й": "Y", "к": "k", "К": "K",
+        "қ": "q", "Қ": "Q", "л": "l", "Л": "L",
+        "м": "m", "М": "M", "н": "n", "Н": "N",
+        "ң": "n", "Ң": "N", "о": "o", "О": "O",
+        "ө": "o", "Ө": "O", "п": "p", "П": "P",
+        "р": "r", "Р": "R", "с": "s", "С": "S",
+        "т": "t", "Т": "T", "у": "u", "У": "U",
+        "ұ": "u", "Ұ": "U", "ү": "u", "Ү": "U",
+        "ф": "f", "Ф": "F", "х": "kh", "Х": "Kh",
+        "һ": "h", "Һ": "H", "ц": "ts", "Ц": "Ts",
+        "ч": "ch", "Ч": "Ch", "ш": "sh", "Ш": "Sh",
+        "щ": "shch", "Щ": "Shch", "ъ": "", "Ъ": "",
+        "ы": "y", "Ы": "Y", "і": "i", "І": "I",
+        "ь": "", "Ь": "", "э": "e", "Э": "E",
+        "ю": "yu", "Ю": "Yu", "я": "ya", "Я": "Ya",
+        "—": "-", "–": "-", "«": "\"", "»": "\"",
+        "✅": "[OK]", "❌": "[ERR]"
+    }
+    out = []
+    for ch in text:
+        if ch in translit:
+            out.append(translit[ch])
+        else:
+            out.append(ch.encode("latin-1", errors="replace").decode("latin-1"))
+    return "".join(out)
+
+
+def build_fallback_explanation(check_results: list) -> str:
+    lines = [
+        "(Ескерту: Gemini сервері уақытша жүктелгендіктен, білім базасындағы ҚР құрылыс нормалары бойынша автоматты сараптама ұсынылды.)"
+    ]
+    for r in check_results:
+        param = r["Параметр"]
+        val = r["Енгізілген мән"]
+        clause = r["Тармақ"]
+        desc = r["Талап"]
+        if "Сәйкес" in r["Нәтиже"] and "емес" not in r["Нәтиже"]:
+            lines.append(f"- {param} ({val}): {clause} талабына сәйкес. {desc}")
+        else:
+            lines.append(
+                f"- {param} ({val}): {clause} талабына сәйкес емес. {desc} "
+                f"Ұсыныс: жобалық өлшемді көрсетілген норма шегіне дейін ұлғайтып немесе түзетіп, жоспар/қима сызбасын қайта үйлестіріңіз."
+            )
+    return "\n".join(lines)
+
+
+def generate_ai_explanation(prompt_text: str, check_results: list) -> tuple[str, bool]:
+    client = genai.Client(api_key=st.secrets["GEMINI_API_KEY"])
+    for attempt in range(3):
+        try:
+            resp = client.models.generate_content(
+                model="gemini-3.8-flash",
+                contents=prompt_text,
+            )
+            if resp and resp.text:
+                return resp.text, True
+        except Exception as err:
+            err_str = str(err)
+            if "503" in err_str or "UNAVAILABLE" in err_str or "429" in err_str:
+                time.sleep(1.5 * (attempt + 1))
+                continue
+            break
+    return build_fallback_explanation(check_results), False
+
+
+def _find_ttf_font() -> str | None:
+    candidates = [
+        "DejaVuSans.ttf",
+        "fonts/DejaVuSans.ttf",
+        "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+    ]
+    for path in candidates:
+        if os.path.exists(path):
+            return path
+    return None
+
+
+def build_pdf_bytes(obj_name: str, check_results: list, ai_summary: str) -> bytes:
+    pdf = FPDF()
+    pdf.set_margins(15, 15, 15)
+    pdf.add_page()
+    usable_w = pdf.w - pdf.l_margin - pdf.r_margin
+
+    font_path = _find_ttf_font()
+    use_
