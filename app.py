@@ -17,6 +17,17 @@ NORMS_DATA = [
 ]
 df_norms = pd.DataFrame(NORMS_DATA)
 
+def to_ascii(text: str) -> str:
+    replacements = {
+        "ә": "a", "Ә": "A", "ғ": "g", "Ғ": "G", "қ": "q", "Қ": "Q",
+        "ң": "n", "Ң": "N", "ө": "o", "Ө": "O", "ұ": "u", "Ұ": "U",
+        "ү": "u", "Ү": "U", "һ": "h", "Һ": "H", "і": "i", "І": "I",
+        "—": "-", "–": "-", "«": "\"", "»": "\"", "✅": "[OK]", "❌": "[ERR]"
+    }
+    for k, v in replacements.items():
+        text = text.replace(k, v)
+    return text.encode("latin-1", errors="replace").decode("latin-1")
+
 st.title("📐 NormaLens — ҚР Құрылыс Нормаларын Тексеру")
 st.caption("Сәулет студенттерінің курстық жобаларына арналған ЖИ-көмекші (Diva Trio, АЖиОЗ 25-15)")
 
@@ -69,19 +80,23 @@ if st.button("🔍 Нормамен тексеру", type="primary"):
 ТЕКСЕРУ НӘТИЖЕСІ:
 {check_text}
 """
+    ai_text = ""
     try:
         client = genai.Client(api_key=st.secrets["GEMINI_API_KEY"])
-        response = client.models.generate_content(model="gemini-2.5-flash", contents=prompt)
-        st.info(response.text)
+        response = client.models.generate_content(model="gemini-3.8-flash", contents=prompt)
+        ai_text = response.text
+        st.info(ai_text)
     except Exception as e:
-        st.warning(f"API кілтін тексеріңіз (Streamlit Secrets -> GEMINI_API_KEY): {e}")
+        ai_text = f"ЖИ түсіндірмесі уақытша қолжетімсіз: {e}"
+        st.warning(ai_text)
 
     pdf = FPDF()
     pdf.add_page()
     pdf.set_font("Helvetica", size=12)
-    pdf.cell(0, 10, txt=f"NormaLens Report - {obj_type}", ln=True)
+    pdf.cell(0, 10, text=to_ascii(f"NormaLens Report - {obj_type}"), new_x="LMARGIN", new_y="NEXT")
     for r in results:
         status = "OK" if "Сәйкес" in r["Нәтиже"] and "емес" not in r["Нәтиже"] else "ERROR"
-        pdf.cell(0, 8, txt=f"{r['Параметр']}: {r['Енгізілген мән']} [{status}] - {r['Тармақ']}", ln=True)
+        line = f"{r['Параметр']}: {r['Енгізілген мән']} [{status}] - {r['Тармақ']}"
+        pdf.multi_cell(0, 8, text=to_ascii(line))
     pdf_bytes = bytes(pdf.output())
     st.download_button("📄 PDF-есепті жүктеу", data=pdf_bytes, file_name="NormaLens_Report.pdf", mime="application/pdf")
