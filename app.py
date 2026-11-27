@@ -31,9 +31,27 @@ def to_ascii(text: str) -> str:
     return text.encode("latin-1", errors="replace").decode("latin-1")
 
 
-def generate_ai_explanation(prompt_text: str) -> str:
+def build_fallback_explanation(check_results: list) -> str:
+    lines = [
+        "*(Ескерту: Gemini сервері уақытша жүктелгендіктен, білім базасындағы ҚР құрылыс нормалары бойынша автоматты сараптама ұсынылды.)*\n"
+    ]
+    for r in check_results:
+        param = r["Параметр"]
+        val = r["Енгізілген мән"]
+        clause = r["Тармақ"]
+        desc = r["Талап"]
+        if "Сәйкес" in r["Нәтиже"] and "емес" not in r["Нәтиже"]:
+            lines.append(f"- **{param}** (`{val}`): **{clause}** талабына сәйкес. {desc}")
+        else:
+            lines.append(
+                f"- **{param}** (`{val}`): **{clause}** талабына сәйкес емес. {desc} "
+                f"**Ұсыныс:** жобалық өлшемді көрсетілген норма шегіне дейін ұлғайтып немесе түзетіп, жоспар/қима сызбасын қайта үйлестіріңіз."
+            )
+    return "\n".join(lines)
+
+
+def generate_ai_explanation(prompt_text: str, check_results: list) -> tuple[str, bool]:
     client = genai.Client(api_key=st.secrets["GEMINI_API_KEY"])
-    last_err = None
     for attempt in range(3):
         try:
             resp = client.models.generate_content(
@@ -41,15 +59,14 @@ def generate_ai_explanation(prompt_text: str) -> str:
                 contents=prompt_text,
             )
             if resp and resp.text:
-                return resp.text
+                return resp.text, True
         except Exception as err:
-            last_err = err
             err_str = str(err)
             if "503" in err_str or "UNAVAILABLE" in err_str or "429" in err_str:
                 time.sleep(1.5 * (attempt + 1))
                 continue
             break
-    raise RuntimeError(str(last_err))
+    return build_fallback_explanation(check_results), False
 
 
 def build_pdf_bytes(obj_name: str, check_results: list, ai_summary: str) -> bytes:
@@ -134,13 +151,11 @@ if st.button("🔍 Нормамен тексеру", type="primary"):
 ТЕКСЕРУ НӘТИЖЕСІ:
 {check_text}
 """
-    ai_text = ""
-    try:
-        ai_text = generate_ai_explanation(prompt)
+    ai_text, is_live_ai = generate_ai_explanation(prompt, results)
+    if is_live_ai:
         st.info(ai_text)
-    except Exception as e:
-        ai_text = f"ЖИ түсіндірмесі уақытша қолжетімсіз: {e}"
-        st.warning(ai_text)
+    else:
+        st.markdown(ai_text)
 
     try:
         pdf_bytes = build_pdf_bytes(obj_type, results, ai_text)
